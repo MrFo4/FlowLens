@@ -1,0 +1,60 @@
+name: flowlab-study
+x-common: &common
+  image: flowlab-study:local
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  tmpfs: ["/tmp"]
+  init: true
+  pids_limit: 96
+  mem_limit: 768m
+x-listener: &listener
+  <<: *common
+  healthcheck:
+    test: ["CMD", "test", "-f", "/tmp/listening"]
+    interval: 1s
+    timeout: 1s
+    retries: 20
+services:
+  catalog:
+    <<: *listener
+    build: .
+    command: ["/lab/services", "catalog"]
+    networks:
+      isolated:
+        ipv4_address: 172.30.217.3
+  archive:
+    <<: *listener
+    command: ["/lab/services", "archive"]
+    networks:
+      isolated:
+        ipv4_address: 172.30.217.4
+  client:
+    <<: *common
+    command: ["/lab/services", "client"]
+    networks:
+      isolated:
+        ipv4_address: 172.30.217.2
+    volumes: ["${DATA_DIR:-./run}:/data"]
+    depends_on:
+      catalog: {condition: service_healthy}
+      archive: {condition: service_healthy}
+  sensor:
+    <<: *common
+    network_mode: "service:client"
+    cap_add: [NET_RAW]
+    volumes: ["${DATA_DIR:-./run}:/data"]
+    command: ["/lab/sensor"]
+    depends_on: [client]
+  evaluate:
+    <<: *common
+    network_mode: none
+    volumes: ["${DATA_DIR:-./run}:/data"]
+    command: ["python", "/lab/analysis/study.py", "/data"]
+    profiles: [offline]
+networks:
+  isolated:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.217.0/28
